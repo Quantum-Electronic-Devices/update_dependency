@@ -1,0 +1,85 @@
+name: Test create-pull-request API commits (temporary)
+
+on:
+  push:
+    branches: [claude/test-cpr-signing]
+
+permissions: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Change, delete and chmod tracked files
+        run: |
+          cp cpr-test/cpr.sh "${RUNNER_TEMP}/cpr.sh"
+          echo "test line" >> README.md
+          rm LICENSE
+          chmod +x action.yml
+          printf '\x00\x01\xff binary' >> tests/test_pr_body.py
+          touch untracked.txt
+          git add -u
+          echo "EXPECTED_TREE=$(git write-tree)" >> "$GITHUB_ENV"
+          git reset -q
+          # Fake only "gh pr create" and "gh pr edit": no pull request is opened.
+          mkdir -p "${RUNNER_TEMP}/bin"
+          real_gh="$(command -v gh)"
+          printf '#!/bin/bash\ncase "$1 $2" in\n  "pr create") echo "https://github.com/$GH_REPO/pull/FAKE"; exit 0;;\n  "pr edit") exit 0;;\nesac\nexec %s "$@"\n' "${real_gh}" > "${RUNNER_TEMP}/bin/gh"
+          chmod +x "${RUNNER_TEMP}/bin/gh"
+          echo "BRANCH=claude-test/cpr-api-${GITHUB_RUN_ID}" >> "$GITHUB_ENV"
+
+      - name: Run the create-pull-request script
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: test
+          BODY: ""
+          COMMIT_MESSAGE: Test commit via the API
+          BASE_BRANCH: main
+          LABELS: "a, b"
+          COMMIT_USER_NAME: github-actions[bot]
+        run: PATH="${RUNNER_TEMP}/bin:${PATH}" bash -eo pipefail "${RUNNER_TEMP}/cpr.sh"
+
+      - name: Check the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha="$(gh api "repos/${GH_REPO}/git/ref/heads/${BRANCH}" --jq .object.sha)"
+          gh api "repos/${GH_REPO}/git/commits/${sha}" > "${RUNNER_TEMP}/commit.json"
+          jq '{author, committer, message, tree: .tree.sha, parents: [.parents[].sha], verification}' "${RUNNER_TEMP}/commit.json"
+          echo "expected tree ${EXPECTED_TREE}, parent $(git rev-parse HEAD)"
+          [ "$(jq -r .tree.sha "${RUNNER_TEMP}/commit.json")" = "${EXPECTED_TREE}" ]
+          [ "$(jq -r '.parents[0].sha' "${RUNNER_TEMP}/commit.json")" = "$(git rev-parse HEAD)" ]
+          [ "$(jq -r .verification.verified "${RUNNER_TEMP}/commit.json")" = "true" ]
+          echo "ALL CHECKS PASSED"
+
+      - name: Run again (branch exists without PR, must be replaced)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: test
+          BODY: ""
+          COMMIT_MESSAGE: Second test commit via the API
+          BASE_BRANCH: main
+          LABELS: ""
+          COMMIT_USER_NAME: github-actions[bot]
+        run: |
+          echo "second line" >> README.md
+          PATH="${RUNNER_TEMP}/bin:${PATH}" bash -eo pipefail "${RUNNER_TEMP}/cpr.sh"
+          sha="$(gh api "repos/${GH_REPO}/git/ref/heads/${BRANCH}" --jq .object.sha)"
+          gh api "repos/${GH_REPO}/git/commits/${sha}" --jq '"\(.message) verified=\(.verification.verified)"'
+
+      - name: Delete the test branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh api -X DELETE "repos/${GH_REPO}/git/refs/heads/${BRANCH}" || true
