@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  up-to-date:
+    # Pins the Dockerfile fixture to the current upstream version, so the action
+    # must find nothing to do. It never opens a pull request.
+    name: Up to date (source ${{ matrix.source }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [release, tags, auto]
+    env:
+      UPSTREAM: freeswitch/sofia-sip
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look up the expected upstream version
+        id: expected
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ matrix.source }}
+        run: |
+          if [ "${SOURCE}" = "tags" ]; then
+            version=$(git ls-remote --tags --refs --sort=-v:refname "https://github.com/${UPSTREAM}" \
+                      | sed -n 's|.*refs/tags/||p' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
+          else
+            version=$(gh api "repos/${UPSTREAM}/releases/latest" --jq .tag_name)
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "ARG SOFIA_VERSION=\"${version}\"" > "${RUNNER_TEMP}/Dockerfile"
+
+      - name: Run the action
+        id: action
+        uses: ./
+        with:
+          repository: https://github.com/${{ env.UPSTREAM }}
+          name: Sofia
+          labels: test
+          branch: test/sofia
+          source: ${{ matrix.source }}
+          dockerfile: ${{ runner.temp }}/Dockerfile
+
+      - name: Check the outputs
+        env:
+          EXPECTED: ${{ steps.expected.outputs.version }}
+          UPDATED: ${{ steps.action.outputs.updated }}
+          LOCAL: ${{ steps.action.outputs.local-version }}
+          UPSTREAM_VERSION: ${{ steps.action.outputs.upstream-version }}
+        run: |
+          echo "expected=${EXPECTED} local=${LOCAL} upstream=${UPSTREAM_VERSION} updated=${UPDATED}"
+          [ -n "${EXPECTED}" ]
+          [ "${UPDATED}" = "false" ]
+          [ "${LOCAL}" = "${EXPECTED}" ]
+          [ "${UPSTREAM_VERSION}" = "${EXPECTED}" ]
