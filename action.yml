@@ -16,10 +16,13 @@ inputs:
     description: "Human readable dependency name, e.g. Sofia (used in titles and messages)"
     required: true
   labels:
-    description: "Labels for the PR, comma or newline separated, e.g. 'dependencies, sofia'"
+    description: "Labels for the PR, comma separated, e.g. 'dependencies, sofia'. A label that cannot be added only produces a warning."
     required: true
   branch:
-    description: "Branch name prefix; the upstream version is appended, e.g. updater/sofia/sofia -> updater/sofia/sofia-v1.13.18"
+    description: >
+      Branch name prefix; the upstream version is appended, e.g.
+      updater/sofia/sofia -> updater/sofia/sofia-v1.13.18. If a pull request
+      for that branch is open, merged or was declined, no new one is opened.
     required: true
   version-arg:
     description: "Name of the Dockerfile ARG to update. Defaults to the upper-cased name + _VERSION (Sofia -> SOFIA_VERSION)"
@@ -48,10 +51,24 @@ inputs:
       or a fine-grained PAT limited to the calling repository if CI must run.
     required: false
     default: ${{ github.token }}
+  base-branch:
+    description: "Branch the pull request targets. Defaults to the branch the workflow runs on."
+    required: false
+    default: ${{ github.ref_name }}
+  commit-user-name:
+    description: >
+      Login of the account the commit is attributed to; it should be the account
+      `token` belongs to (`<app-slug>[bot]` for a GitHub App).
+    required: false
+    default: "github-actions[bot]"
+  commit-user-id:
+    description: "Numeric user ID of that account (gh api users/<login> --jq .id). The default is github-actions[bot]."
+    required: false
+    default: "41898282"
 
 outputs:
   updated:
-    description: "'true' if a newer upstream version was found and a pull request was created or updated"
+    description: "'true' if a newer upstream version was found"
     value: ${{ steps.check.outputs.updated }}
   local-version:
     description: "Version currently pinned in the Dockerfile"
@@ -62,11 +79,11 @@ outputs:
   upstream-url:
     description: "URL of the latest upstream release"
     value: ${{ steps.release-info.outputs.url }}
-  pull-request-number:
-    description: "Number of the pull request that was created or updated"
-    value: ${{ steps.cpr.outputs.pull-request-number }}
+  pull-request-created:
+    description: "'true' if this run opened a pull request ('false' if, for example, one already exists for the branch)"
+    value: ${{ steps.cpr.outputs.created || 'false' }}
   pull-request-url:
-    description: "URL of the pull request that was created or updated"
+    description: "URL of the pull request this run opened (empty if none was opened)"
     value: ${{ steps.cpr.outputs.pull-request-url }}
 
 runs:
@@ -224,40 +241,22 @@ runs:
           exit 1
         fi
 
-    # Upstream release notes are untrusted text. Cap their length (a PR body is
-    # limited to 65536 characters, so a long changelog would make the action
-    # fail) and defuse @mentions and #123 references so that opening the PR does
-    # not notify strangers or cross-link unrelated issues.
+    # Dependabot style body: release notes of every release since the pinned
+    # version, the matching changelog entries and the list of commits. The
+    # script treats all upstream text as untrusted, see scripts/pr_body.py.
     - name: Prepare pull request body
       id: pr-body
       if: ${{ steps.check.outputs.updated == 'true' }}
       shell: bash
       env:
-        DEP_NAME: ${{ inputs.name }}
         REPOSITORY: ${{ inputs.repository }}
-        RELEASE_NAME: ${{ steps.release-info.outputs.name }}
-        RELEASE_URL: ${{ steps.release-info.outputs.url }}
-        RELEASE_BODY: ${{ steps.release-info.outputs.body }}
+        DEP_NAME: ${{ inputs.name }}
+        LOCAL_VERSION: ${{ steps.local-version.outputs.value }}
+        UPSTREAM_VERSION: ${{ steps.release-info.outputs.version }}
+        GH_TOKEN: ${{ inputs.api-token }}
       run: |
-        max=6000
-        zwsp=$'\xe2\x80\x8b'
-        notes=$(printf '%s' "${RELEASE_BODY}" | head -c "${max}" | iconv -c -f UTF-8 -t UTF-8 \
-                | sed -e "s/@/@${zwsp}/g" -e "s/#\([0-9]\)/#${zwsp}\1/g")
-        if [ "${#RELEASE_BODY}" -gt "${max}" ]; then
-          notes+=$'\n\n_(release notes truncated, see the full release)_'
-        fi
-        name=$(printf '%s' "${RELEASE_NAME}" | tr -d '<>&\r\n')
-        [[ "${RELEASE_URL}" =~ ^https://github\.com/ ]] || RELEASE_URL="${REPOSITORY}/releases"
-
-        {
-          printf 'Updates the requirements on [%s](%s/releases) to permit the latest version.\n' "${DEP_NAME}" "${REPOSITORY}"
-          if [ -n "${notes//[[:space:]]/}" ]; then
-            printf '<details>\n<summary>Release notes</summary>\n<p dir="auto">\n'
-            printf '<em>Sourced from <a href="%s">%s</a>.</em>\n</p>\n' "${RELEASE_URL}" "${name}"
-            printf '<blockquote>\n\n%s\n\n</blockquote>\n</details>\n' "${notes}"
-          fi
-        } > "${RUNNER_TEMP}/pr-body.md"
-
+        python3 "${GITHUB_ACTION_PATH}/scripts/pr_body.py" "${RUNNER_TEMP}/pr-body.md"
+        # A random delimiter, so that upstream text cannot end the value early.
         delim="EOF_$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
         {
           echo "value<<${delim}"
@@ -268,17 +267,20 @@ runs:
     - name: Create Pull Request
       id: cpr
       if: ${{ steps.check.outputs.updated == 'true' }}
-      uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+      uses: Quantum-Electronic-Devices/create-pull-request@53004b9edc072770eb55f66e37d81eb8850b96ee # v1.0.1
       with:
-        token: ${{ inputs.token }}
-        commit-message: |
-          [${{ inputs.name }}] Update ${{ inputs.name }} from ${{ steps.local-version.outputs.value }} to ${{ steps.release-info.outputs.version }}
-
-          Updates the requirements on [${{ inputs.name }}](${{ inputs.repository }}) to permit the latest version.
-          - [Release notes](${{ inputs.repository }}/releases)
-        body: ${{ steps.pr-body.outputs.value }}
-        title: >-
-          [${{ inputs.name }}] Update ${{ inputs.name }} from ${{ steps.local-version.outputs.value }} to ${{ steps.release-info.outputs.version }}
-        labels: ${{ inputs.labels }}
+        github-token: ${{ inputs.token }}
         branch: ${{ inputs.branch }}-${{ steps.release-info.outputs.version }}
-        sign-commits: true
+        base-branch: ${{ inputs.base-branch }}
+        title: >-
+          [${{ inputs.name }}] Bump ${{ inputs.name }} from ${{ steps.local-version.outputs.value }} to ${{ steps.release-info.outputs.version }}
+        body: ${{ steps.pr-body.outputs.value }}
+        commit-message: |
+          [${{ inputs.name }}] Bump ${{ inputs.name }} from ${{ steps.local-version.outputs.value }} to ${{ steps.release-info.outputs.version }}
+
+          Bumps [${{ inputs.name }}](${{ inputs.repository }}) from ${{ steps.local-version.outputs.value }} to ${{ steps.release-info.outputs.version }}.
+          - [Release notes](${{ inputs.repository }}/releases)
+          - [Commits](${{ inputs.repository }}/compare/${{ steps.local-version.outputs.value }}...${{ steps.release-info.outputs.version }})
+        labels: ${{ inputs.labels }}
+        commit-user-name: ${{ inputs.commit-user-name }}
+        commit-user-id: ${{ inputs.commit-user-id }}

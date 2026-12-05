@@ -8,8 +8,22 @@ than the version pinned in a line such as
 ARG SOFIA_VERSION="v1.13.17"
 ```
 
-it bumps that line and opens (or updates) a signed pull request with the upstream
-release notes, using [peter-evans/create-pull-request](https://github.com/peter-evans/create-pull-request).
+it bumps that line and opens a pull request, using
+[Quantum-Electronic-Devices/create-pull-request](https://github.com/Quantum-Electronic-Devices/create-pull-request).
+The branch name contains the new version, and if a pull request for it is already
+open, merged or was declined, nothing happens, so the action can run on a schedule.
+
+The pull request looks like one from Dependabot: titled
+`[Sofia] Bump Sofia from v1.13.17 to v1.13.20`, it contains
+
+- **Release notes** of every release since the pinned version (up to 10), rendered
+  like on GitHub. For tags without a GitHub release, the message of an annotated
+  tag is used instead.
+- **Changelog**: the entries for the new versions, if the upstream repository has a
+  `CHANGELOG`, `CHANGES`, `HISTORY`, `NEWS` or `RELEASE_NOTES` file.
+- **Commits**: the 10 newest commits and a link to the compare view.
+
+Sections the upstream repository does not provide are left out.
 
 Repositories that do not publish GitHub releases are supported too: the action then
 falls back to the newest plain `vX.Y.Z` git tag (pre-release tags such as `v1.2.3-rc1`
@@ -69,36 +83,42 @@ jobs:
 |---------------|----------|-----------------------|-------------|
 | `repository`  | yes      |                       | Upstream GitHub repository URL, e.g. `https://github.com/freeswitch/sofia-sip`. |
 | `name`        | yes      |                       | Human readable dependency name, used in the PR title and commit message. |
-| `labels`      | yes      |                       | PR labels, comma or newline separated. |
+| `labels`      | yes      |                       | PR labels, comma separated. A label that cannot be added only produces a warning. |
 | `branch`      | yes      |                       | Branch name prefix; the upstream version is appended, e.g. `updater/sofia` → `updater/sofia-v1.13.18`. |
 | `version-arg` | no       | `<NAME>_VERSION`      | Dockerfile `ARG` to update. Defaults to the upper-cased name with spaces and dashes replaced by `_`, plus `_VERSION`. |
 | `dockerfile`  | no       | `Dockerfile`          | Path of the Dockerfile to update. |
 | `source`      | no       | `auto`                | Where to look for the upstream version: `release`, `tags` or `auto` (release, then tags). |
-| `api-token`   | no       | `${{ github.token }}` | Token for GitHub API requests to the upstream repository. |
+| `api-token`   | no       | `${{ github.token }}` | Token for GitHub API requests to the upstream repository and to render the release notes. |
 | `token`       | no       | `${{ github.token }}` | Token used to push the branch and open the PR. See below. |
+| `base-branch` | no       | `${{ github.ref_name }}` | Branch the PR targets. |
+| `commit-user-name` | no  | `github-actions[bot]` | Login the commit is attributed to; should be the account `token` belongs to (`<app-slug>[bot]` for a GitHub App). |
+| `commit-user-id`   | no  | `41898282`            | Numeric ID of that account: `gh api users/<login> --jq .id`. |
 
 ### Which token to use
 
 Pull requests opened with the default `GITHUB_TOKEN` do **not** trigger other workflows,
 so CI will not run on them. If CI must run, pass a GitHub App token (preferred) or a
-fine-grained personal access token limited to the calling repository as `token`.
+fine-grained personal access token limited to the calling repository as `token`, and
+set `commit-user-name` and `commit-user-id` to that account.
 
 ## Outputs
 
 | Output                | Description |
 |-----------------------|-------------|
-| `updated`             | `'true'` if a newer upstream version was found and a PR was created or updated. |
+| `updated`             | `'true'` if a newer upstream version was found. |
 | `local-version`       | Version currently pinned in the Dockerfile. |
 | `upstream-version`    | Latest upstream version. |
 | `upstream-url`        | URL of the latest upstream release. |
-| `pull-request-number` | Number of the PR that was created or updated. |
-| `pull-request-url`    | URL of the PR that was created or updated. |
+| `pull-request-created` | `'true'` if this run opened a PR (`'false'` if, for example, one already exists for the branch). |
+| `pull-request-url`    | URL of the PR this run opened (empty if none was opened). |
 
 ## Security notes
 
-- Upstream release notes are treated as untrusted: they are truncated to 6000 characters,
-  and `@mentions` and `#123` references are defused so the PR does not notify strangers
-  or cross-link unrelated issues.
+- Upstream release notes, changelogs and commit messages are treated as untrusted. They
+  are truncated to keep the PR body under GitHub's size limit, `@mentions` and bare
+  `#123` references are broken up so the PR does not notify strangers or cross-link
+  unrelated issues, and links to upstream issues go through `redirect.github.com`
+  (as Dependabot does) so they do not show up in the upstream issues.
 - Upstream tags are only accepted if they consist of `[A-Za-z0-9._+-]`, since they end up
   in `sed` expressions, branch names and PR titles.
 

@@ -8,6 +8,67 @@ on:
 permissions: {}
 
 jobs:
+  unit-tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the unit tests
+        run: python3 -m unittest discover -s tests -v
+
+  pr-body:
+    # Builds the pull request body for real upstream releases and shows it in
+    # the job summary. Nothing is pushed and no pull request is opened.
+    name: Preview PR body (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Sofia
+            repository: https://github.com/freeswitch/sofia-sip
+            from: v1.13.17
+            to: v1.13.20
+          - name: spandsp
+            repository: https://github.com/freeswitch/spandsp
+            from: v3.1.0
+            to: v3.1.2
+          - name: FreeSWITCH
+            repository: https://github.com/signalwire/freeswitch
+            from: v1.10.12
+            to: v1.11.4
+          - name: libks
+            repository: https://github.com/signalwire/libks
+            from: v2.0.9
+            to: v2.1.0
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the body
+        env:
+          REPOSITORY: ${{ matrix.repository }}
+          DEP_NAME: ${{ matrix.name }}
+          LOCAL_VERSION: ${{ matrix.from }}
+          UPSTREAM_VERSION: ${{ matrix.to }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/pr_body.py "${RUNNER_TEMP}/pr-body.md"
+          grep -q "^Bumps \[${DEP_NAME}\]" "${RUNNER_TEMP}/pr-body.md"
+          cat "${RUNNER_TEMP}/pr-body.md" >> "${GITHUB_STEP_SUMMARY}"
+
   up-to-date:
     # Pins the Dockerfile fixture to the current upstream version, so the action
     # must find nothing to do. It never opens a pull request.
