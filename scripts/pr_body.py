@@ -39,6 +39,7 @@ import urllib.request
 API_URL = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
 ZWSP = "​"
 MAX_BODY = 65000  # GitHub rejects pull request bodies above 65536 characters
+MAX_BODY_BYTES = 120000  # the body is passed to gh as one argument, limited to 128 KiB
 MAX_RELEASES = 10  # releases shown in the release notes section
 MAX_COMMITS = 10  # commits shown in the commits section, as Dependabot does
 RELEASE_NOTES_BUDGET = 30000  # characters of rendered HTML per section
@@ -325,7 +326,10 @@ def main():
             sections.append(section)
 
     # Drop sections from the largest down until the body fits.
-    while sections and len("\n".join([header, *sections, "<br />"])) > MAX_BODY:
+    def too_long(text):
+        return len(text) > MAX_BODY or len(text.encode("utf-8")) > MAX_BODY_BYTES
+
+    while sections and too_long("\n".join([header, *sections, "<br />"])):
         sections.remove(max(sections, key=len))
     body = "\n".join([header, *sections, "<br />"]) + "\n"
 
