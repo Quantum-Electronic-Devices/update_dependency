@@ -224,46 +224,19 @@ runs:
           exit 1
         fi
 
-    # Upstream release notes are untrusted text. Cap their length (a PR body is
-    # limited to 65536 characters, so a long changelog would make the action
-    # fail) and defuse @mentions and #123 references so that opening the PR does
-    # not notify strangers or cross-link unrelated issues.
+    # Dependabot style body: release notes of every release since the pinned
+    # version, the matching changelog entries and the list of commits. The
+    # script treats all upstream text as untrusted, see scripts/pr_body.py.
     - name: Prepare pull request body
-      id: pr-body
       if: ${{ steps.check.outputs.updated == 'true' }}
       shell: bash
       env:
-        DEP_NAME: ${{ inputs.name }}
         REPOSITORY: ${{ inputs.repository }}
-        RELEASE_NAME: ${{ steps.release-info.outputs.name }}
-        RELEASE_URL: ${{ steps.release-info.outputs.url }}
-        RELEASE_BODY: ${{ steps.release-info.outputs.body }}
-      run: |
-        max=6000
-        zwsp=$'\xe2\x80\x8b'
-        notes=$(printf '%s' "${RELEASE_BODY}" | head -c "${max}" | iconv -c -f UTF-8 -t UTF-8 \
-                | sed -e "s/@/@${zwsp}/g" -e "s/#\([0-9]\)/#${zwsp}\1/g")
-        if [ "${#RELEASE_BODY}" -gt "${max}" ]; then
-          notes+=$'\n\n_(release notes truncated, see the full release)_'
-        fi
-        name=$(printf '%s' "${RELEASE_NAME}" | tr -d '<>&\r\n')
-        [[ "${RELEASE_URL}" =~ ^https://github\.com/ ]] || RELEASE_URL="${REPOSITORY}/releases"
-
-        {
-          printf 'Updates the requirements on [%s](%s/releases) to permit the latest version.\n' "${DEP_NAME}" "${REPOSITORY}"
-          if [ -n "${notes//[[:space:]]/}" ]; then
-            printf '<details>\n<summary>Release notes</summary>\n<p dir="auto">\n'
-            printf '<em>Sourced from <a href="%s">%s</a>.</em>\n</p>\n' "${RELEASE_URL}" "${name}"
-            printf '<blockquote>\n\n%s\n\n</blockquote>\n</details>\n' "${notes}"
-          fi
-        } > "${RUNNER_TEMP}/pr-body.md"
-
-        delim="EOF_$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
-        {
-          echo "value<<${delim}"
-          cat "${RUNNER_TEMP}/pr-body.md"
-          echo "${delim}"
-        } >> "${GITHUB_OUTPUT}"
+        DEP_NAME: ${{ inputs.name }}
+        LOCAL_VERSION: ${{ steps.local-version.outputs.value }}
+        UPSTREAM_VERSION: ${{ steps.release-info.outputs.version }}
+        GH_TOKEN: ${{ inputs.api-token }}
+      run: python3 "${GITHUB_ACTION_PATH}/scripts/pr_body.py" "${RUNNER_TEMP}/pr-body.md"
 
     - name: Create Pull Request
       id: cpr
@@ -272,13 +245,14 @@ runs:
       with:
         token: ${{ inputs.token }}
         commit-message: |
-          [${{ inputs.name }}] Update ${{ inputs.name }} from ${{ steps.local-version.outputs.value }} to ${{ steps.release-info.outputs.version }}
+          [${{ inputs.name }}] Bump ${{ inputs.name }} from ${{ steps.local-version.outputs.value }} to ${{ steps.release-info.outputs.version }}
 
-          Updates the requirements on [${{ inputs.name }}](${{ inputs.repository }}) to permit the latest version.
+          Bumps [${{ inputs.name }}](${{ inputs.repository }}) from ${{ steps.local-version.outputs.value }} to ${{ steps.release-info.outputs.version }}.
           - [Release notes](${{ inputs.repository }}/releases)
-        body: ${{ steps.pr-body.outputs.value }}
+          - [Commits](${{ inputs.repository }}/compare/${{ steps.local-version.outputs.value }}...${{ steps.release-info.outputs.version }})
+        body-path: ${{ runner.temp }}/pr-body.md
         title: >-
-          [${{ inputs.name }}] Update ${{ inputs.name }} from ${{ steps.local-version.outputs.value }} to ${{ steps.release-info.outputs.version }}
+          [${{ inputs.name }}] Bump ${{ inputs.name }} from ${{ steps.local-version.outputs.value }} to ${{ steps.release-info.outputs.version }}
         labels: ${{ inputs.labels }}
         branch: ${{ inputs.branch }}-${{ steps.release-info.outputs.version }}
         sign-commits: true

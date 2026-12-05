@@ -8,8 +8,20 @@ than the version pinned in a line such as
 ARG SOFIA_VERSION="v1.13.17"
 ```
 
-it bumps that line and opens (or updates) a signed pull request with the upstream
-release notes, using [peter-evans/create-pull-request](https://github.com/peter-evans/create-pull-request).
+it bumps that line and opens (or updates) a signed pull request, using
+[peter-evans/create-pull-request](https://github.com/peter-evans/create-pull-request).
+
+The pull request looks like one from Dependabot: titled
+`[Sofia] Bump Sofia from v1.13.17 to v1.13.20`, it contains
+
+- **Release notes** of every release since the pinned version (up to 10), rendered
+  like on GitHub. For tags without a GitHub release, the message of an annotated
+  tag is used instead.
+- **Changelog**: the entries for the new versions, if the upstream repository has a
+  `CHANGELOG`, `CHANGES`, `HISTORY`, `NEWS` or `RELEASE_NOTES` file.
+- **Commits**: the 10 newest commits and a link to the compare view.
+
+Sections the upstream repository does not provide are left out.
 
 Repositories that do not publish GitHub releases are supported too: the action then
 falls back to the newest plain `vX.Y.Z` git tag (pre-release tags such as `v1.2.3-rc1`
@@ -74,7 +86,7 @@ jobs:
 | `version-arg` | no       | `<NAME>_VERSION`      | Dockerfile `ARG` to update. Defaults to the upper-cased name with spaces and dashes replaced by `_`, plus `_VERSION`. |
 | `dockerfile`  | no       | `Dockerfile`          | Path of the Dockerfile to update. |
 | `source`      | no       | `auto`                | Where to look for the upstream version: `release`, `tags` or `auto` (release, then tags). |
-| `api-token`   | no       | `${{ github.token }}` | Token for GitHub API requests to the upstream repository. |
+| `api-token`   | no       | `${{ github.token }}` | Token for GitHub API requests to the upstream repository and to render the release notes. |
 | `token`       | no       | `${{ github.token }}` | Token used to push the branch and open the PR. See below. |
 
 ### Which token to use
@@ -96,9 +108,11 @@ fine-grained personal access token limited to the calling repository as `token`.
 
 ## Security notes
 
-- Upstream release notes are treated as untrusted: they are truncated to 6000 characters,
-  and `@mentions` and `#123` references are defused so the PR does not notify strangers
-  or cross-link unrelated issues.
+- Upstream release notes, changelogs and commit messages are treated as untrusted. They
+  are truncated to keep the PR body under GitHub's size limit, `@mentions` and bare
+  `#123` references are broken up so the PR does not notify strangers or cross-link
+  unrelated issues, and links to upstream issues go through `redirect.github.com`
+  (as Dependabot does) so they do not show up in the upstream issues.
 - Upstream tags are only accepted if they consist of `[A-Za-z0-9._+-]`, since they end up
   in `sed` expressions, branch names and PR titles.
 
