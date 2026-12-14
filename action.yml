@@ -20,9 +20,11 @@ inputs:
     required: true
   branch:
     description: >
-      Branch name prefix; the upstream version is appended, e.g.
-      updater/sofia/sofia -> updater/sofia/sofia-v1.13.18. If a pull request
-      for that branch is open, merged or was declined, no new one is opened.
+      The one branch the pull request is made from, e.g. updater/sofia/sofia. It
+      is the same for every version: a newer version overwrites it and updates the
+      open pull request instead of opening another one, and the pull request is
+      closed once the Dockerfile on the base branch is up to date. Never push your
+      own commits to it.
     required: true
   version-arg:
     description: "Name of the Dockerfile ARG to update. Defaults to the upper-cased name + _VERSION (Sofia -> SOFIA_VERSION)"
@@ -264,13 +266,14 @@ runs:
           echo "${delim}"
         } >> "${GITHUB_OUTPUT}"
 
-    - name: Create Pull Request
+    # Runs even without an update, so that an obsolete pull request is closed.
+    - name: Create or update pull request
       id: cpr
-      if: ${{ steps.check.outputs.updated == 'true' }}
-      uses: Quantum-Electronic-Devices/create-pull-request@53004b9edc072770eb55f66e37d81eb8850b96ee # v1.0.1
+      uses: Quantum-Electronic-Devices/create-pull-request@e227b9e3794d1ff95ae33df2b15648f96440b30b # v2.0.0
       with:
         github-token: ${{ inputs.token }}
-        branch: ${{ inputs.branch }}-${{ steps.release-info.outputs.version }}
+        files: ${{ inputs.dockerfile }}
+        branch: ${{ inputs.branch }}
         base-branch: ${{ inputs.base-branch }}
         title: >-
           [${{ inputs.name }}] Bump ${{ inputs.name }} from ${{ steps.local-version.outputs.value }} to ${{ steps.release-info.outputs.version }}
