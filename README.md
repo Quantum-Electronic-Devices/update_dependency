@@ -10,8 +10,10 @@ ARG SOFIA_VERSION="v1.13.17"
 
 it bumps that line and opens a pull request, using
 [Quantum-Electronic-Devices/create-pull-request](https://github.com/Quantum-Electronic-Devices/create-pull-request).
-The branch name contains the new version, and if a pull request for it is already
-open, merged or was declined, nothing happens, so the action can run on a schedule.
+It keeps **one** pull request per `branch`: when a newer version appears, the
+branch is overwritten and the open pull request updated instead of opening
+another one, and the pull request is closed once the Dockerfile is up to date, so
+the action can run on a schedule.
 
 The pull request looks like one from Dependabot: titled
 `[Sofia] Bump Sofia from v1.13.17 to v1.13.20`, it contains
@@ -84,7 +86,7 @@ jobs:
 | `repository`  | yes      |                       | Upstream GitHub repository URL, e.g. `https://github.com/freeswitch/sofia-sip`. |
 | `name`        | yes      |                       | Human readable dependency name, used in the PR title and commit message. |
 | `labels`      | yes      |                       | PR labels, comma separated. A label that cannot be added only produces a warning. |
-| `branch`      | yes      |                       | Branch name prefix; the upstream version is appended, e.g. `updater/sofia` → `updater/sofia-v1.13.18`. |
+| `branch`      | yes      |                       | The one branch the pull request is made from, e.g. `updater/sofia`. The same for every version; it is overwritten, so never push your own commits to it. |
 | `version-arg` | no       | `<NAME>_VERSION`      | Dockerfile `ARG` to update. Defaults to the upper-cased name with spaces and dashes replaced by `_`, plus `_VERSION`. |
 | `dockerfile`  | no       | `Dockerfile`          | Path of the Dockerfile to update. |
 | `source`      | no       | `auto`                | Where to look for the upstream version: `release`, `tags` or `auto` (release, then tags). |
@@ -109,8 +111,8 @@ set `commit-user-name` and `commit-user-id` to that account.
 | `local-version`       | Version currently pinned in the Dockerfile. |
 | `upstream-version`    | Latest upstream version. |
 | `upstream-url`        | URL of the latest upstream release. |
-| `pull-request-created` | `'true'` if this run opened a PR (`'false'` if, for example, one already exists for the branch). |
-| `pull-request-url`    | URL of the PR this run opened (empty if none was opened). |
+| `pull-request-created` | `'true'` if this run opened a PR (`'false'` if, for example, it updated the open one). |
+| `pull-request-url`    | URL of the PR this run opened, updated or closed (empty otherwise). |
 
 ## Security notes
 
