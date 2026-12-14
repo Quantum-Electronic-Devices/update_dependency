@@ -272,7 +272,6 @@ runs:
       uses: Quantum-Electronic-Devices/create-pull-request@e227b9e3794d1ff95ae33df2b15648f96440b30b # v2.0.0
       with:
         github-token: ${{ inputs.token }}
-        files: ${{ inputs.dockerfile }}
         branch: ${{ inputs.branch }}
         base-branch: ${{ inputs.base-branch }}
         title: >-
