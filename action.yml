@@ -269,7 +269,7 @@ runs:
     # Runs even without an update, so that an obsolete pull request is closed.
     - name: Create or update pull request
       id: cpr
-      uses: Quantum-Electronic-Devices/create-pull-request@aaf82b7e3b3eec8dd67a5b06b9fbb185591df882 # v2.0.0
+      uses: Quantum-Electronic-Devices/create-pull-request@a4567059643f799db865c294a32a57010da8398f # v2.1.2
       with:
         github-token: ${{ inputs.token }}
         branch: ${{ inputs.branch }}
